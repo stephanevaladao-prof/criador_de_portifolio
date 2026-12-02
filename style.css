@@ -1,8 +1,8 @@
-@font-face{font-family:Fredoka;font-weight:500;src:url(fonts/fredoka-latin-500-normal.woff2) format('woff2')}
-@font-face{font-family:Fredoka;font-weight:700;src:url(fonts/fredoka-latin-700-normal.woff2) format('woff2')}
-@font-face{font-family:Nunito;font-weight:400;src:url(fonts/nunito-latin-400-normal.woff2) format('woff2')}
-@font-face{font-family:Nunito;font-weight:700;src:url(fonts/nunito-latin-700-normal.woff2) format('woff2')}
-@font-face{font-family:Nunito;font-weight:800;src:url(fonts/nunito-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:Fredoka;font-weight:500;src:url(fredoka-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Fredoka;font-weight:700;src:url(fredoka-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:Nunito;font-weight:400;src:url(nunito-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Nunito;font-weight:700;src:url(nunito-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:Nunito;font-weight:800;src:url(nunito-latin-800-normal.woff2) format('woff2')}
 :root{--bg:#fff7fb;--card:#fff;--ink:#4a4458;--mut:#8a8499;--pink:#e8719f;--pink2:#fde4ee;--lil:#8e6bd1;--lil2:#efe7fb;--mint:#4fb59a;--mint2:#dff5ee;--warn:#e08a2b;--warn2:#fff0d9;--r:18px;--sh:0 6px 20px rgba(120,80,140,.12)}
 *{box-sizing:border-box}
 body{margin:0;font-family:Nunito,Arial,sans-serif;color:var(--ink);background:linear-gradient(160deg,#fff4f9,#f3f0ff 55%,#eafaf5);min-height:100vh}

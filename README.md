@@ -1,4 +1,4 @@
-# 🌈 Portfólio Fácil (protótipo)
+# 🧸 Portfólio Fácil (protótipo)
 
 App para professores criarem portfólios individuais de alunos a partir de fotos.
 Roda inteiro no navegador: **as fotos e os dados não saem do computador**.

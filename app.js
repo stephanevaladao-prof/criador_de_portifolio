@@ -1,3 +1,4 @@
+window.__appOk = true;
 // Portfólio Fácil — aplicativo principal
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,7 +44,7 @@ async function showHome() {
     <div class="row"><h1>Alunos</h1><span class="grow"></span>
       <input type="search" id="q" placeholder="🔎 Buscar aluno ou turma" style="max-width:280px">
       <button class="btn pri" data-act="newStudent">+ Novo aluno</button></div>
-    ${students.length ? '' : `<div class="card" style="margin-top:20px;text-align:center;padding:40px"><h2>Bem-vinda! 🌈</h2><p>Comece cadastrando o primeiro aluno. Depois é só criar o portfólio e arrastar as fotos.</p><button class="btn pri" data-act="newStudent">+ Cadastrar aluno</button></div>`}
+    ${students.length ? '' : `<div class="card" style="margin-top:20px;text-align:center;padding:40px"><h2>Bem-vinda! 🧸</h2><p>Comece cadastrando o primeiro aluno. Depois é só criar o portfólio e arrastar as fotos.</p><button class="btn pri" data-act="newStudent">+ Cadastrar aluno</button></div>`}
     <div class="grid" id="stgrid">${students.map(s => `
       <div class="card click" data-act="openStudent" data-id="${s.id}" data-search="${esc((s.nome + ' ' + (s.turma || '')).toLowerCase())}">
         <div class="avatar" style="background:${corDe(s.nome)}">${esc(s.nome[0].toUpperCase())}</div>

@@ -8,8 +8,8 @@ const Faces = (() => {
       onStatus && onStatus('Carregando detector de rostos…');
       try { await faceapi.tf.setBackend('webgl'); } catch (e) { await faceapi.tf.setBackend('cpu'); }
       await faceapi.tf.ready();
-      await faceapi.nets.ssdMobilenetv1.loadFromUri('lib/models');
-      await faceapi.nets.tinyFaceDetector.loadFromUri('lib/models');
+      await faceapi.nets.ssdMobilenetv1.loadFromUri('.');
+      await faceapi.nets.tinyFaceDetector.loadFromUri('.');
     })();
     ready.catch(() => { ready = null; });
     return ready;
