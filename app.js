@@ -1,4 +1,11 @@
 window.__appOk = true;
+// modo claro / noturno (só a tela do app; os slides e downloads não mudam)
+function aplicarModo(m) {
+  document.documentElement.dataset.modo = m;
+  const b = document.getElementById('btn-modo'); if (b) b.textContent = m === 'escuro' ? '☀️ Modo claro' : '🌙 Modo noturno';
+}
+function modoAtual() { return document.documentElement.dataset.modo === 'escuro' ? 'escuro' : 'claro'; }
+
 // Portfólio Fácil — aplicativo principal
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -311,7 +318,7 @@ function drawReview() {
   if (R.drag && R.drag.mode === 'draw') { ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2]); const d = R.drag; ctx.strokeRect(Math.min(d.u0, d.u1) * cv.width, Math.min(d.v0, d.v1) * cv.height, Math.abs(d.u1 - d.u0) * cv.width, Math.abs(d.v1 - d.v0) * cv.height); }
   const pend = pendingIds().length;
   $('#rv-prog').textContent = pend ? `${pend} foto(s) para revisar` : 'Tudo revisado ✔';
-  $('#rv-info').innerHTML = `Foto ${R.i + 1} de ${R.ids.length} ${p.revisada ? '<span class="pill" style="background:var(--mint2);color:#2c7d68">revisada</span>' : ''}<br><small style="font-weight:600;color:var(--mut)">${(p.faces || []).length ? (p.faces.length + ' rosto(s) marcado(s)') : 'Nenhum rosto marcado — confira se não há crianças na foto'}</small>`;
+  $('#rv-info').innerHTML = `Foto ${R.i + 1} de ${R.ids.length} ${p.revisada ? '<span class="pill" style="background:var(--mint2);color:var(--mint-ink)">revisada</span>' : ''}<br><small style="font-weight:600;color:var(--mut)">${(p.faces || []).length ? (p.faces.length + ' rosto(s) marcado(s)') : 'Nenhum rosto marcado — confira se não há crianças na foto'}</small>`;
   const f = (p.faces || []).find(x => x.id === R.sel);
   $('#rv-tools').innerHTML = p.arquivada ? '<div class="okb">Esta foto foi arquivada sem o original; não dá mais para editar rostos.</div>' : (f ? `
     <div class="sect" style="margin:0">Rosto selecionado</div>
@@ -361,6 +368,7 @@ const ACTS = {
   openStudent: el => showStudent(el.dataset.id),
   newPortfolio: newPortfolioModal, openPortfolio: el => openPortfolio(el.dataset.id), dupPortfolio: el => dupPortfolio(el.dataset.id), delPortfolio: el => delPortfolio(el.dataset.id),
   help: helpModal, backup: backupModal,
+  modo: () => { const m = modoAtual() === 'escuro' ? 'claro' : 'escuro'; aplicarModo(m); try { localStorage.setItem('pf-modo', m); } catch (e) { } },
   look: () => {
     const P = S.portfolio;
     openModal(`<h2>🎨 Tema e modelo</h2><label>Modelo de apresentação</label>${perfilSelect(P.perfil)}${themeChips(P.temaId)}<div class="row" style="margin-top:16px"><button class="btn pri" id="lk-ok">Aplicar</button><button class="btn" data-act="closeModal">Cancelar</button></div>`);
@@ -462,6 +470,7 @@ window.addEventListener('drop', e => {
 // ---------------- início ----------------
 (async () => {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
+  aplicarModo(modoAtual());
   await Render.loadFonts(); showHome();
   setTimeout(() => Faces.ensureModels().catch(() => { }), 1500);
 })();
