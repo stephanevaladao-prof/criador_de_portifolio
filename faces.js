@@ -16,11 +16,11 @@ const Faces = (() => {
   }
 
   // arquivo -> canvas reduzido (respeita a rotação do celular)
-  async function fileToCanvas(file) {
+  async function fileToCanvas(file, maxSide) {
     let bmp;
     try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (e) { throw new Error('Não consegui abrir "' + file.name + '". Fotos HEIC do iPhone precisam ser convertidas para JPG.'); }
-    const k = Math.min(1, MAXSIDE / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, (maxSide || MAXSIDE) / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close(); return c;
   }
@@ -49,6 +49,9 @@ const Faces = (() => {
   // devolve caixas normalizadas (0..1)
   async function detect(canvas, onProgress) {
     await ensureModels();
+    // fotos grandes: detecta numa cópia menor (as caixas são proporcionais, valem para a foto inteira)
+    const big = Math.max(canvas.width, canvas.height);
+    if (big > MAXSIDE) { const k = MAXSIDE / big, c = document.createElement('canvas'); c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); canvas = c; }
     const W = canvas.width, H = canvas.height, all = [];
     all.push(...await runOn(canvas, 0, 0, W, H, true));
     const tw = Math.round(W * .6), th = Math.round(H * .6);

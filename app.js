@@ -33,11 +33,12 @@ function queueSave() { clearTimeout(S.saveT); S.saveT = setTimeout(savePortfolio
 async function savePortfolio() {
   const P = S.portfolio; if (!P) return;
   P.atualizado = Date.now();
-  try { P.thumb = Render.toCanvas(P.slides[0] || { layout: 'foto1' }, S.photos, P.temaId, P.perfil, .2, { placeholder: false }).toDataURL('image/jpeg', .7); } catch (e) { }
+  if (P.tipo === 'envio') { const f = S.photos[(P.fotos || [])[0]]; if (f) { const b = Faces.bakedCanvas(f), c = document.createElement('canvas'), k = 384 / b.width; c.width = 384; c.height = Math.max(1, Math.round(b.height * k)); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); P.thumb = c.toDataURL('image/jpeg', .7); } else P.thumb = null; }
+  else try { P.thumb = Render.toCanvas(P.slides[0] || { layout: 'foto1' }, S.photos, P.temaId, P.perfil, .2, { placeholder: false }).toDataURL('image/jpeg', .7); } catch (e) { }
   await DB.put('portfolios', P);
 }
 async function gcPhotos() {
-  const used = new Set(); S.portfolio.slides.forEach(s => (s.fotos || []).forEach(id => id && used.add(id)));
+  const used = new Set(); if (S.portfolio.tipo === 'envio') (S.portfolio.fotos || []).forEach(id => used.add(id)); else S.portfolio.slides.forEach(s => (s.fotos || []).forEach(id => id && used.add(id)));
   for (const id of Object.keys(S.photos)) if (!used.has(id)) { delete S.photos[id]; await DB.del('photos', id); }
 }
 
@@ -91,13 +92,13 @@ async function showStudent(id) {
     <div class="card" style="margin-top:14px"><div class="row"><div class="grow"><b>🧠 Reconhecimento do aluno nas fotos</b>
       <div style="color:var(--mut);font-size:14px;margin-top:2px">${(s.refs || []).length ? `O app guarda ${s.refs.length} referência(s) do rosto de ${esc(s.nome.split(' ')[0])} <b>só neste computador</b> para achá-lo sozinho nas fotos. Nunca guarda o rosto de outras crianças. ${s.reconhecer === false ? '<b>(desligado)</b>' : ''}` : 'Ainda sem referência. Na revisão das fotos, clique em “É o aluno” uma vez e o app passa a procurá-lo sozinho.'}</div></div>
       <button class="btn sm" data-act="toggleRec">${s.reconhecer === false ? 'Ligar' : 'Desligar'}</button>${(s.refs || []).length ? '<button class="btn sm danger" data-act="forgetRec">Esquecer</button>' : ''}</div></div>
-    <div class="row" style="margin-top:22px"><h2>📁 Arquivo do aluno</h2><span class="grow"></span><button class="btn pri" data-act="newPortfolio">+ Novo portfólio</button></div>
-    ${ports.length ? '' : '<p style="color:var(--mut)">Nenhum portfólio ainda. Clique em “Novo portfólio” para começar.</p>'}
+    <div class="row" style="margin-top:22px"><h2>📁 Arquivo do aluno</h2><span class="grow"></span><button class="btn pri" data-act="newPortfolio">+ Novo portfólio</button><button class="btn" data-act="newLote">📷 Só desfocar fotos</button></div>
+    ${ports.length ? '' : '<p style="color:var(--mut)">Nada por aqui ainda. Crie um “Novo portfólio” ou, se só precisa enviar fotos com os rostos das outras crianças protegidos, use “Só desfocar fotos”.</p>'}
     <div class="grid">${ports.map(p => `<div class="card">
       ${p.thumb ? `<img class="thumb" src="${p.thumb}">` : '<div class="thumb"></div>'}
-      <h3>${esc(p.titulo)}</h3><div><span class="pill">${esc(p.ano || '')}</span><span class="pill">${p.slides.length} slides</span><span class="pill">${esc(Themes.get(p.temaId).nome)}</span></div>
+      <h3>${esc(p.titulo)}</h3><div><span class="pill">${esc(p.ano || '')}</span>${p.tipo === 'envio' ? `<span class="pill">📷 ${(p.fotos || []).length} foto(s)</span><span class="pill">Só desfoque</span>` : `<span class="pill">${p.slides.length} slides</span><span class="pill">${esc(Themes.get(p.temaId).nome)}</span>`}</div>
       <div class="row" style="margin-top:12px"><button class="btn pri sm" data-act="openPortfolio" data-id="${p.id}">Abrir</button>
-      <button class="btn sm" data-act="dupPortfolio" data-id="${p.id}">⧉ Duplicar</button>
+      ${p.tipo === 'envio' ? '' : `<button class="btn sm" data-act="dupPortfolio" data-id="${p.id}">⧉ Duplicar</button>`}
       <button class="btn sm danger" data-act="delPortfolio" data-id="${p.id}">🗑</button></div></div>`).join('')}</div>`;
 }
 function themeChips(sel) {
@@ -154,7 +155,7 @@ async function delStudent() {
 const R = { open: false, ids: [], i: 0, sel: null, drag: null };
 const curSlide = () => S.portfolio.slides[S.idx];
 const slotIds = s => (s.fotos || []).slice(0, Render.LAYOUTS[s.layout].fotos).filter(Boolean);
-const orderedPhotoIds = () => { const out = []; S.portfolio.slides.forEach(s => slotIds(s).forEach(id => S.photos[id] && !out.includes(id) && out.push(id))); return out; };
+const orderedPhotoIds = () => { if (S.portfolio.tipo === 'envio') return (S.portfolio.fotos || []).filter(id => S.photos[id]); const out = []; S.portfolio.slides.forEach(s => slotIds(s).forEach(id => S.photos[id] && !out.includes(id) && out.push(id))); return out; };
 const pendingIds = () => orderedPhotoIds().filter(id => !S.photos[id].revisada);
 
 async function openPortfolio(id) {
@@ -162,7 +163,7 @@ async function openPortfolio(id) {
   $('#app').innerHTML = '<p>Carregando…</p>';
   await Render.loadFonts();
   for (const r of await DB.byIndex('photos', 'portfolioId', id)) { const p = Object.assign({}, r); p.canvas = await Faces.blobToCanvas(r.blob); S.photos[p.id] = p; }
-  renderEditor();
+  if (S.portfolio.tipo === 'envio') showGaleria(); else renderEditor();
 }
 function renderEditor() {
   const P = S.portfolio, pend = pendingIds().length;
@@ -290,7 +291,7 @@ function pickPhoto(i) {
 // ---------------- adicionar fotos ----------------
 function addPhotosModal(preFiles) {
   openModal(`<h2>📷 Adicionar fotos</h2><p>Escolha as fotos de uma atividade. O app cria os slides sozinho e já procura os rostos.</p>
-    <label>Nome da atividade (opcional)</label><input type="text" id="a-tit" placeholder="Ex.: Semana das crianças">
+    <div ${S.portfolio.tipo === 'envio' ? 'style="display:none"' : ''}><label>Nome da atividade (opcional)</label><input type="text" id="a-tit" placeholder="Ex.: Semana das crianças"></div>
     <label>Fotos</label><div class="drop" id="a-drop">Clique aqui ou arraste as fotos<br><small id="a-n" style="font-weight:600;color:var(--mut)">${preFiles && preFiles.length ? preFiles.length + ' foto(s) escolhida(s)' : 'nenhuma foto escolhida'}</small></div>
     <input type="file" id="a-file" accept="image/*" multiple hidden>
     <div class="bar hidden" id="a-bar"><i></i></div><p id="a-st" style="color:var(--mut)"></p>
@@ -302,8 +303,9 @@ function addPhotosModal(preFiles) {
   dz.ondrop = e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('over'); setF(e.dataTransfer.files); };
   $('#a-ok').onclick = async () => {
     if (!files.length) { toast('Escolha pelo menos uma foto'); return; }
-    $('#a-ok').disabled = true; const titulo = $('#a-tit').value.trim();
+    $('#a-ok').disabled = true; const titulo = $('#a-tit').value.trim(), lote = S.portfolio.tipo === 'envio';
     const photos = await ingest(files, (m, f) => { $('#a-bar').classList.remove('hidden'); $('#a-bar i').style.width = Math.round(f * 100) + '%'; $('#a-st').textContent = m; });
+    if (lote) { S.portfolio.fotos = [...(S.portfolio.fotos || []), ...photos.map(p => p.id)]; await savePortfolio(); showGaleria(); closeModal(); openReview(photos.map(p => p.id)); return; }
     for (let i = 0; i < photos.length; i += 5) {
       const ch = photos.slice(i, i + 5);
       S.portfolio.slides.push({ id: DB.uid(), layout: 'foto' + ch.length, titulo: titulo ? (i ? titulo + ' (continuação)' : titulo) : '', fotos: ch.map(p => p.id), legendas: [] });
@@ -356,7 +358,7 @@ async function ingest(files, onStatus) {
   const out = []; let warned = false;
   for (let i = 0; i < files.length; i++) {
     onStatus && onStatus(`Foto ${i + 1} de ${files.length}: procurando rostos…`, i / files.length);
-    let c; try { c = await Faces.fileToCanvas(files[i]); } catch (e) { toast(e.message, 6000); continue; }
+    let c; try { c = await Faces.fileToCanvas(files[i], S.portfolio.tipo === 'envio' ? 2200 : 1600); } catch (e) { toast(e.message, 6000); continue; }
     let faces = []; try { faces = await Faces.detect(c); } catch (e) { console.error(e); if (!warned) { warned = true; toast('Não consegui detectar rostos automaticamente. Marque-os à mão na revisão.', 6000); } }
     const p = { id: DB.uid(), portfolioId: S.portfolio.id, canvas: c, blob: await Faces.canvasToBlob(c), faces, revisada: false, desc: '', nomeArquivo: files[i].name };
     S.photos[p.id] = p;
@@ -479,7 +481,7 @@ const ACTS = {
   centerPhoto: el => { const ph = S.photos[curSlide().fotos[+el.dataset.i]]; if (!ph) return; ph.enq = null; savePhoto(ph); queueSave(); drawPreview(); renderPanel(); },
   rmPhoto: async el => { const s = curSlide(), i = +el.dataset.i; s.fotos[i] = null; if (s.legendas) s.legendas[i] = ''; await gcPhotos(); queueSave(); renderSlides(); drawPreview(); renderPanel(); updateRevBtn(); },
   // revisão
-  closeReview: () => { closeModal(); if (S.view === 'editor') { renderSlides(); drawPreview(); renderPanel(); updateRevBtn(); } },
+  closeReview: () => { closeModal(); if (S.view === 'galeria') showGaleria(); else if (S.view === 'editor') { renderSlides(); drawPreview(); renderPanel(); updateRevBtn(); } },
   rvPrev: () => rvGo(-1), rvNext: () => rvGo(1),
   rvDone: () => { const p = rvPhoto(); p.revisada = true; savePhoto(p); if (R.i < R.ids.length - 1) { R.i++; R.sel = null; drawReview(); updateRevBtn(); } else { ACTS.closeReview(); toast(pendingIds().length ? 'Ainda há fotos para revisar' : 'Todos os rostos foram revisados ✔'); } },
   rvMode: el => { const f = rvFace(); if (!f) return; f.modo = el.dataset.m; f.userSet = true; delete f.talvez; delete f.reconhecido; rvChanged(); if (f.modo === 'nenhum') aprenderEPropagar(rvPhoto(), f); },
@@ -499,6 +501,7 @@ document.addEventListener('click', e => {
 });
 
 function downloadModal() {
+  if (S.portfolio.tipo === 'envio') return downloadLoteModal();
   const pend = pendingIds().length, P = S.portfolio;
   if (pend) { openModal(`<h2>Falta revisar os rostos</h2><p>Antes de baixar, confira os rostos de <b>${pend}</b> foto(s). Assim você garante que nenhuma outra criança aparece.</p><div class="row"><button class="btn pri" data-act="reviewAll">Revisar agora</button><button class="btn" data-act="closeModal">Fechar</button></div>`); return; }
   openModal(`<h2>⬇ Baixar portfólio</h2><p>${esc(S.student.nome)} — ${esc(P.titulo)} · ${P.slides.length} slides</p>
@@ -518,8 +521,82 @@ function downloadModal() {
 ACTS.archive = async () => {
   if (!await confirmBox('Arquivar sem originais?', 'As fotos originais (sem desfoque) serão apagadas <b>deste computador</b>. Só ficam as versões já borradas. Não dá para desfazer.', 'Arquivar', true)) return;
   for (const p of Object.values(S.photos)) { if (p.arquivada) continue; const b = Faces.bake(p.canvas, p.faces); p.canvas = b; p.blob = await Faces.canvasToBlob(b, .9); p.faces = []; p.arquivada = true; p.revisada = true; p._bk = null; await savePhoto(p); }
-  await savePortfolio(); toast('Portfólio arquivado sem as fotos originais'); renderEditor();
+  await savePortfolio(); toast('Arquivado sem as fotos originais'); if (S.view === 'galeria') showGaleria(); else renderEditor();
 };
+
+
+// ---------------- lote de fotos (só desfocar, sem portfólio) ----------------
+function newLoteModal() {
+  const s = S.student;
+  openModal(`<h2>📷 Só desfocar fotos de ${esc(s.nome.split(' ')[0])}</h2>
+    <p>Para quando você só precisa <b>enviar fotos</b> (por exemplo, para a coordenação) com os rostos das outras crianças protegidos, sem montar um portfólio.</p>
+    <label>Nome do lote</label><input type="text" id="l-tit" placeholder="Ex.: Passeio ao zoológico">
+    <div class="row" style="margin-top:16px"><button class="btn pri" id="l-ok">Criar</button><button class="btn" data-act="closeModal">Cancelar</button></div>`);
+  $('#l-ok').onclick = async () => {
+    const P = { id: DB.uid(), studentId: s.id, tipo: 'envio', titulo: $('#l-tit').value.trim() || 'Fotos', ano: String(s.ano || new Date().getFullYear()), criado: Date.now(), slides: [], fotos: [] };
+    await DB.put('portfolios', P); closeModal(); openPortfolio(P.id);
+  };
+}
+function galThumb(p) {
+  const k = JSON.stringify(p.faces || []) + p.canvas.width; if (p._gt && p._gtk === k) return p._gt;
+  const b = Faces.bakedCanvas(p), c = document.createElement('canvas'), sc = 420 / Math.max(b.width, b.height); c.width = Math.round(b.width * sc); c.height = Math.round(b.height * sc);
+  c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); p._gtk = k; return p._gt = c.toDataURL('image/jpeg', .75);
+}
+function showGaleria() {
+  S.view = 'galeria'; const P = S.portfolio, ids = orderedPhotoIds(), pend = pendingIds().length;
+  $('#app').innerHTML = `
+  <div class="edtop"><button class="btn" data-act="backToStudent">← ${esc(S.student.nome.split(' ')[0])}</button>
+    <input type="text" id="g-titulo" value="${esc(P.titulo)}" title="Nome do lote"><span class="grow"></span>
+    <button class="btn" data-act="addPhotos">📷 Adicionar fotos</button>
+    <button class="btn ${pend ? 'warn' : 'ok'}" data-act="reviewAll" id="btn-rev">${pend ? `⚠ Revisar rostos (${pend})` : '✔ Rostos revisados'}</button>
+    <button class="btn pri" data-act="download">⬇ Baixar</button></div>
+  <div class="okb">Adicione as fotos, confira os rostos (o aluno fica sem desfoque e os outros ficam protegidos) e baixe. As fotos baixadas já saem com os rostos protegidos.</div>
+  ${ids.length ? `<div class="grid">${ids.map(id => { const p = S.photos[id]; return `<div class="card">
+    <img class="thumb" style="aspect-ratio:4/3;object-fit:contain" src="${galThumb(p)}">
+    <div class="row"><span class="pill" style="${p.revisada ? 'background:var(--mint2);color:var(--mint-ink)' : 'background:var(--warn2);color:var(--warn-ink)'}">${p.revisada ? '✔ revisada' : '⚠ revisar'}</span><span style="font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(p.nomeArquivo || '')}</span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="reviewOne" data-id="${id}">🔍 Rostos</button><button class="btn sm" data-act="galRot" data-id="${id}" title="Girar 90°">↻</button><button class="btn sm" data-act="galDl" data-id="${id}" title="Baixar esta foto">⬇</button><button class="btn sm danger" data-act="galDel" data-id="${id}" title="Tirar do lote">🗑</button></div></div>`; }).join('')}</div>`
+    : '<div class="card" style="text-align:center;padding:36px;margin-top:14px"><h2>Nenhuma foto ainda</h2><p>Clique em “Adicionar fotos” ou arraste as fotos para esta janela.</p></div>'}`;
+  $('#g-titulo').oninput = e => { P.titulo = e.target.value; queueSave(); };
+}
+const nomeJpg = (p, usados) => {
+  let base = Exporter.safe(String(p.nomeArquivo || 'foto').replace(/\.[^.]+$/, '')) || 'foto', n = base + ' (rostos protegidos)', k = 2;
+  while (usados.has(n)) n = `${base} ${k++} (rostos protegidos)`; usados.add(n); return n + '.jpg';
+};
+const jpgBlob = p => new Promise(r => Faces.bakedCanvas(p).toBlob(r, 'image/jpeg', .92));
+function downloadLoteModal() {
+  const ids = orderedPhotoIds(), pend = pendingIds().length;
+  if (!ids.length) { toast('Ainda não há fotos'); return; }
+  if (pend) { openModal(`<h2>Falta revisar os rostos</h2><p>Antes de baixar, confira os rostos de <b>${pend}</b> foto(s). Assim você garante que nenhuma outra criança aparece.</p><div class="row"><button class="btn pri" data-act="reviewAll">Revisar agora</button><button class="btn" data-act="closeModal">Fechar</button></div>`); return; }
+  openModal(`<h2>⬇ Baixar fotos</h2><p>${ids.length} foto(s) com os rostos protegidos, em JPG.</p>
+    <div class="row"><button class="btn pri" id="dl-zip">🗜 Todas num arquivo ZIP</button></div>
+    <div class="bar hidden" id="dl-bar"><i></i></div><p id="dl-st" style="color:var(--mut)">Dica: para baixar uma foto só, use o botão ⬇ em cada foto.</p>
+    <div class="sect">Segurança</div><button class="btn sm warn" data-act="archive">📦 Arquivar sem as fotos originais</button>
+    <p style="font-size:13px;color:var(--mut);margin-top:6px">Guarda só as fotos já borradas e apaga as originais deste computador. Depois disso não dá mais para mudar os rostos.</p>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="closeModal">Fechar</button></div>`);
+  $('#dl-zip').onclick = async () => {
+    $('#dl-zip').disabled = true; $('#dl-bar').classList.remove('hidden'); $('#dl-st').textContent = 'Gerando o ZIP…';
+    try {
+      const zip = new JSZip(), usados = new Set();
+      for (let i = 0; i < ids.length; i++) { const p = S.photos[ids[i]]; zip.file(nomeJpg(p, usados), await jpgBlob(p)); $('#dl-bar i').style.width = Math.round((i + 1) / ids.length * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
+      Exporter.download(await zip.generateAsync({ type: 'blob', compression: 'STORE' }), `${Exporter.safe(S.student.nome)} - ${Exporter.safe(S.portfolio.titulo)}.zip`);
+      $('#dl-st').textContent = 'Pronto! O arquivo foi baixado. ✔';
+    } catch (e) { console.error(e); $('#dl-st').textContent = 'Algo deu errado: ' + e.message; }
+    $('#dl-zip').disabled = false;
+  };
+}
+Object.assign(ACTS, {
+  newLote: newLoteModal,
+  galRot: async el => { const p = S.photos[el.dataset.id]; if (!p) return; await rotatePhoto(p); showGaleria(); },
+  galDel: async el => {
+    if (!await confirmBox('Tirar a foto do lote?', 'A foto será apagada deste computador.', 'Apagar', true)) return;
+    S.portfolio.fotos = (S.portfolio.fotos || []).filter(id => id !== el.dataset.id); await gcPhotos(); await savePortfolio(); showGaleria();
+  },
+  galDl: async el => {
+    const p = S.photos[el.dataset.id]; if (!p) return;
+    if (!p.revisada) { toast('Revise os rostos desta foto antes de baixar'); openReview(orderedPhotoIds(), p.id); return; }
+    Exporter.download(await jpgBlob(p), nomeJpg(p, new Set()));
+  },
+});
 
 // ---------------- backup / ajuda ----------------
 function backupModal() {
@@ -543,7 +620,7 @@ function backupModal() {
   };
 }
 function helpModal() {
-  openModal(`<h2>❓ Como usar</h2><ol class="help"><li><b>Alunos</b> → “Novo aluno” e cadastre nome e turma.</li><li>Dentro do aluno, “Novo portfólio” (ex.: 4º Bimestre) e escolha um tema.</li><li>“📷 Adicionar fotos”: escolha as fotos de uma atividade. Os slides são criados sozinhos.</li><li><b>Revisar rostos</b>: todos os rostos ficam borrados. Clique no rosto do aluno e marque “É o aluno”. Confira cada foto e clique em “Revisada”.</li><li><b>Reconhecimento:</b> depois que você clica em “É o aluno” uma vez, o app procura o aluno sozinho nas outras fotos (e nas próximas). Rostos com “talvez o aluno?” precisam da sua confirmação. Na dúvida, o rosto continua borrado.</li><li><b>Enquadramento:</b> clique numa foto no slide, arraste para reposicionar, use a rodinha do mouse (ou o controle de zoom) e o botão ↻ para girar.</li><li>“⬇ Baixar”: PDF, PowerPoint editável ou imagens.</li><li>Para o próximo bimestre, use <b>Duplicar</b> no arquivo do aluno e troque só as fotos.</li></ol>
+  openModal(`<h2>❓ Como usar</h2><ol class="help"><li><b>Alunos</b> → “Novo aluno” e cadastre nome e turma.</li><li>Dentro do aluno, “Novo portfólio” (ex.: 4º Bimestre) e escolha um tema.</li><li>“📷 Adicionar fotos”: escolha as fotos de uma atividade. Os slides são criados sozinhos.</li><li><b>Revisar rostos</b>: todos os rostos ficam borrados. Clique no rosto do aluno e marque “É o aluno”. Confira cada foto e clique em “Revisada”.</li><li><b>Reconhecimento:</b> depois que você clica em “É o aluno” uma vez, o app procura o aluno sozinho nas outras fotos (e nas próximas). Rostos com “talvez o aluno?” precisam da sua confirmação. Na dúvida, o rosto continua borrado.</li><li><b>Enquadramento:</b> clique numa foto no slide, arraste para reposicionar, use a rodinha do mouse (ou o controle de zoom) e o botão ↻ para girar.</li><li>“⬇ Baixar”: PDF, PowerPoint editável ou imagens.</li><li>Só precisa <b>enviar fotos</b> (ex.: para a coordenação)? No perfil do aluno, use <b>“Só desfocar fotos”</b>: adicione as fotos, confira os rostos e baixe em ZIP ou foto por foto.</li><li>Para o próximo bimestre, use <b>Duplicar</b> no arquivo do aluno e troque só as fotos.</li></ol>
    <div class="okb">🔒 As fotos e os dados ficam somente neste computador, dentro do navegador. Nada é enviado pela internet.</div>
    <div class="warnb">A detecção automática de rostos ajuda, mas pode errar (rostos de lado, pequenos ou cobertos). Sempre confira cada foto na revisão.</div>
    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="closeModal">Entendi</button></div>`);
@@ -552,7 +629,7 @@ function helpModal() {
 // ---------------- arrastar fotos para a janela ----------------
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => {
-  e.preventDefault(); if (S.view !== 'editor' || !$('#modal').classList.contains('hidden')) return;
+  e.preventDefault(); if ((S.view !== 'editor' && S.view !== 'galeria') || !$('#modal').classList.contains('hidden')) return;
   const f = [...e.dataTransfer.files].filter(f => /^image\//.test(f.type)); if (f.length) addPhotosModal(f);
 });
 

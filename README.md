@@ -18,6 +18,7 @@ Dentro da pasta, rode `python3 -m http.server 8000` e abra http://localhost:8000
 - Modelos de apresentação: padrão, calmo (poucos enfeites), alto contraste/letra grande
 - Detecção de rostos no navegador + desfoque/pixelar/adesivo, com revisão obrigatória antes de baixar
 - Reconhecimento do aluno nas fotos (conservador; na dúvida o rosto fica borrado) e ajuste de enquadramento (arrastar, zoom, girar)
+- “Só desfocar fotos”: lote de fotos com rostos protegidos, sem montar portfólio (JPG ou ZIP)
 - Modo claro e noturno
 - Download em PDF, PowerPoint editável e imagens PNG
 - Backup e restauração (arquivo .zip)
