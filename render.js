@@ -94,15 +94,22 @@ const Render = (() => {
   }
 
   function focusOf(photo) {
+    const e = photo.enq; if (e && e.fx != null) return { x: e.fx, y: e.fy };
     const f = (photo.faces || []).filter(f => f.modo === 'nenhum').sort((a, b) => b.w * b.h - a.w * a.h)[0];
     return f ? { x: f.x + f.w / 2, y: f.y + f.h / 2 } : { x: .5, y: .5 };
   }
-  function drawCover(ctx, src, x, y, w, h, focus) {
+  // área da foto que aparece na moldura (cobre a moldura; zoom >= 1 aproxima)
+  function cropRect(src, w, h, focus, zoom) {
     const sw = src.width, sh = src.height, r = w / h;
     let cw = sw, ch = sw / r; if (ch > sh) { ch = sh; cw = sh * r; }
+    const z = Math.max(1, zoom || 1); cw /= z; ch /= z;
     let sx = focus.x * sw - cw / 2, sy = focus.y * sh - ch / 2;
     sx = Math.max(0, Math.min(sw - cw, sx)); sy = Math.max(0, Math.min(sh - ch, sy));
-    ctx.drawImage(src, sx, sy, cw, ch, x, y, w, h);
+    return { sx, sy, cw, ch, sw, sh };
+  }
+  function drawCover(ctx, src, x, y, w, h, focus, zoom) {
+    const c = cropRect(src, w, h, focus, zoom);
+    ctx.drawImage(src, c.sx, c.sy, c.cw, c.ch, x, y, w, h);
   }
 
   function drawBox(ctx, box, photo, perfilId, placeholder) {
@@ -119,7 +126,7 @@ const Render = (() => {
     shapePath(ctx, x - 9, y - 9, w + 18, h + 18, shape, idx); ctx.fillStyle = P.contraste ? '#111' : '#fff'; ctx.fill();
     ctx.restore(); ctx.save();
     shapePath(ctx, x, y, w, h, shape, idx); ctx.clip();
-    drawCover(ctx, baked, x, y, w, h, focusOf(photo));
+    drawCover(ctx, baked, x, y, w, h, focusOf(photo), photo.enq && photo.enq.zoom);
     ctx.restore();
   }
   function drawText(ctx, t) {
@@ -169,5 +176,5 @@ const Render = (() => {
     const fs = ['500 40px Fredoka', '700 40px Fredoka', '400 40px Nunito', '700 40px Nunito', '800 40px Nunito'];
     await Promise.all(fs.map(f => document.fonts.load(f, 'Aáãç')));
   }
-  return { LAYOUTS, layout, draw, toCanvas, boxToCanvas, loadFonts, FONT_T, FONT_B, fit, shapePath };
+  return { cropRect, focusOf, LAYOUTS, layout, draw, toCanvas, boxToCanvas, loadFonts, FONT_T, FONT_B, fit, shapePath };
 })();

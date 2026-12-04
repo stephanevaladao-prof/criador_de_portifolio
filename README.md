@@ -17,6 +17,8 @@ Dentro da pasta, rode `python3 -m http.server 8000` e abra http://localhost:8000
 - 6 temas só de cores + 5 temáticos (Natal, Festa Junina, Primavera, Páscoa, Fundo do mar)
 - Modelos de apresentação: padrão, calmo (poucos enfeites), alto contraste/letra grande
 - Detecção de rostos no navegador + desfoque/pixelar/adesivo, com revisão obrigatória antes de baixar
+- Reconhecimento do aluno nas fotos (conservador; na dúvida o rosto fica borrado) e ajuste de enquadramento (arrastar, zoom, girar)
+- Modo claro e noturno
 - Download em PDF, PowerPoint editável e imagens PNG
 - Backup e restauração (arquivo .zip)
 

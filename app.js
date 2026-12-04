@@ -27,7 +27,7 @@ function confirmBox(title, text, okLabel, danger) {
 }
 
 // ---------------- persistência ----------------
-const photoRecord = p => ({ id: p.id, portfolioId: p.portfolioId, blob: p.blob, faces: p.faces, revisada: p.revisada, desc: p.desc, nomeArquivo: p.nomeArquivo, arquivada: !!p.arquivada });
+const photoRecord = p => ({ id: p.id, portfolioId: p.portfolioId, blob: p.blob, faces: (p.faces || []).map(({ desc, ...r }) => r), enq: p.enq || null, revisada: p.revisada, desc: p.desc, nomeArquivo: p.nomeArquivo, arquivada: !!p.arquivada });
 const savePhoto = p => DB.put('photos', photoRecord(p));
 function queueSave() { clearTimeout(S.saveT); S.saveT = setTimeout(savePortfolio, 500); }
 async function savePortfolio() {
@@ -88,6 +88,9 @@ async function showStudent(id) {
       <div class="grow"><h1>${esc(s.nome)}</h1><div>${s.turma ? `<span class="pill">${esc(s.turma)}</span>` : ''}${s.ano ? `<span class="pill">${esc(s.ano)}</span>` : ''}${s.perfil && s.perfil !== 'Não informado' ? `<span class="pill">${esc(s.perfil)}</span>` : ''}</div>
       ${s.obs ? `<p style="margin:8px 0 0;color:var(--mut)">${esc(s.obs)}</p>` : ''}</div>
       <button class="btn sm" data-act="editStudent">✏️ Editar</button><button class="btn sm danger" data-act="delStudent">🗑 Excluir aluno</button></div></div>
+    <div class="card" style="margin-top:14px"><div class="row"><div class="grow"><b>🧠 Reconhecimento do aluno nas fotos</b>
+      <div style="color:var(--mut);font-size:14px;margin-top:2px">${(s.refs || []).length ? `O app guarda ${s.refs.length} referência(s) do rosto de ${esc(s.nome.split(' ')[0])} <b>só neste computador</b> para achá-lo sozinho nas fotos. Nunca guarda o rosto de outras crianças. ${s.reconhecer === false ? '<b>(desligado)</b>' : ''}` : 'Ainda sem referência. Na revisão das fotos, clique em “É o aluno” uma vez e o app passa a procurá-lo sozinho.'}</div></div>
+      <button class="btn sm" data-act="toggleRec">${s.reconhecer === false ? 'Ligar' : 'Desligar'}</button>${(s.refs || []).length ? '<button class="btn sm danger" data-act="forgetRec">Esquecer</button>' : ''}</div></div>
     <div class="row" style="margin-top:22px"><h2>📁 Arquivo do aluno</h2><span class="grow"></span><button class="btn pri" data-act="newPortfolio">+ Novo portfólio</button></div>
     ${ports.length ? '' : '<p style="color:var(--mut)">Nenhum portfólio ainda. Clique em “Novo portfólio” para começar.</p>'}
     <div class="grid">${ports.map(p => `<div class="card">
@@ -174,14 +177,48 @@ function renderEditor() {
     <button class="btn pri" data-act="download">⬇ Baixar</button>
   </div>
   <div class="ed"><div class="slides" id="slides"></div>
-    <div class="prev"><canvas id="cv" width="1920" height="1080"></canvas><p style="margin:8px 4px 0;color:var(--mut);font-size:13px">Clique numa foto do slide para trocar. Você também pode arrastar fotos para a janela.</p></div>
+    <div class="prev"><canvas id="cv" width="1920" height="1080"></canvas><p style="margin:8px 4px 0;color:var(--mut);font-size:13px">Clique numa foto para selecioná-la: arraste para reposicionar e use a rodinha do mouse para dar zoom. Clique num espaço vazio para adicionar foto. Dá para arrastar fotos para a janela também.</p></div>
     <div class="panel" id="panel"></div></div>`;
   renderSlides(); drawPreview(); renderPanel();
   $('#p-titulo').oninput = e => { P.titulo = e.target.value; queueSave(); };
-  $('#cv').onclick = e => {
-    const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) * 1920 / r.width, y = (e.clientY - r.top) * 1080 / r.height;
-    const b = (S.lay ? S.lay.boxes : []).find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); if (b) pickPhoto(b.idx);
+  const cv = $('#cv'); cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+  cv.onpointerdown = e => {
+    const { b, k } = boxAt(e);
+    if (!b) { if (S.sel) { S.sel = null; drawPreview(); renderPanel(); } return; }
+    const ph = S.photos[b.photoId]; if (!ph) { pickPhoto(b.idx); return; }
+    const mudou = !S.sel || S.sel.idx !== b.idx || S.sel.slideId !== curSlide().id;
+    S.sel = { slideId: curSlide().id, idx: b.idx }; cv.setPointerCapture(e.pointerId);
+    const f = Render.focusOf(ph); S.pan = { b, ph, k, x0: e.clientX, y0: e.clientY, fx: f.x, fy: f.y, moved: false };
+    drawPreview(); if (mudou) renderPanel();
   };
+  cv.onpointermove = e => {
+    const d = S.pan; if (!d) return; const dx = (e.clientX - d.x0) * d.k, dy = (e.clientY - d.y0) * d.k;
+    if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true; if (!d.moved) return;
+    const z = (d.ph.enq && d.ph.enq.zoom) || 1, c = Render.cropRect(d.ph.canvas, d.b.w, d.b.h, { x: d.fx, y: d.fy }, z);
+    d.ph.enq = Object.assign({}, d.ph.enq, { zoom: z, fx: d.fx - dx * (c.cw / d.b.w) / c.sw, fy: d.fy - dy * (c.ch / d.b.h) / c.sh });
+    clampEnq(d.ph, d.b); drawPreview();
+  };
+  cv.onpointerup = () => { const d = S.pan; S.pan = null; if (d && d.moved) { queuePhotoSave(d.ph); queueSave(); } };
+  cv.addEventListener('wheel', e => {
+    const { b } = boxAt(e); if (!b) return; const ph = S.photos[b.photoId]; if (!ph) return; e.preventDefault();
+    const mudou = !S.sel || S.sel.idx !== b.idx; S.sel = { slideId: curSlide().id, idx: b.idx };
+    setZoom(ph, b, ((ph.enq && ph.enq.zoom) || 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); if (mudou) renderPanel();
+  }, { passive: false });
+}
+// ----- enquadramento (arrastar, zoom, girar) -----
+S.sel = null; S.pan = null;
+const _ps = {}; function queuePhotoSave(ph) { clearTimeout(_ps[ph.id]); _ps[ph.id] = setTimeout(() => savePhoto(ph), 400); }
+function boxAt(e) { const r = $('#cv').getBoundingClientRect(), k = 1920 / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; return { b: (S.lay ? S.lay.boxes : []).find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h), k }; }
+function clampEnq(ph, b) { const z = (ph.enq && ph.enq.zoom) || 1, c = Render.cropRect(ph.canvas, b.w, b.h, Render.focusOf(ph), z); ph.enq = Object.assign({}, ph.enq, { zoom: z, fx: (c.sx + c.cw / 2) / c.sw, fy: (c.sy + c.ch / 2) / c.sh }); }
+function setZoom(ph, b, z) {
+  z = Math.max(1, Math.min(4, z)); const f = Render.focusOf(ph); ph.enq = Object.assign({}, ph.enq, { zoom: z, fx: f.x, fy: f.y });
+  clampEnq(ph, b); const r = $('#zoom-r'); if (r) r.value = Math.round(z * 100); drawPreview(); queuePhotoSave(ph); queueSave();
+}
+async function rotatePhoto(ph) {
+  const c = ph.canvas, n = document.createElement('canvas'); n.width = c.height; n.height = c.width; const x = n.getContext('2d'); x.translate(n.width, 0); x.rotate(Math.PI / 2); x.drawImage(c, 0, 0);
+  ph.canvas = n; ph.faces = (ph.faces || []).map(f => Object.assign({}, f, { x: 1 - f.y - f.h, y: f.x, w: f.h, h: f.w, desc: undefined }));
+  if (ph.enq && ph.enq.fx != null) { const fx = ph.enq.fx; ph.enq.fx = 1 - ph.enq.fy; ph.enq.fy = fx; }
+  ph._bk = null; ph._tu = null; ph.blob = await Faces.canvasToBlob(n, .88); await savePhoto(ph);
 }
 function updateRevBtn() { const b = $('#btn-rev'); if (!b) return; const n = pendingIds().length; b.className = 'btn ' + (n ? 'warn' : 'ok'); b.textContent = n ? `⚠ Revisar rostos (${n})` : '✔ Rostos revisados'; }
 function drawThumb(c, s) { const ctx = c.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.scale(c.width / 1920, c.width / 1920); Render.draw(ctx, s, S.photos, S.portfolio.temaId, S.portfolio.perfil, { placeholder: true }); }
@@ -195,6 +232,7 @@ function renderSlides() {
 function drawPreview() {
   const cv = $('#cv'); if (!cv) return; const P = S.portfolio, ctx = cv.getContext('2d');
   S.lay = Render.draw(ctx, curSlide(), S.photos, P.temaId, P.perfil, { placeholder: true });
+  if (S.sel && S.sel.slideId === curSlide().id) { const b = S.lay.boxes.find(b => b.idx === S.sel.idx && b.photoId); if (b) { ctx.save(); ctx.lineWidth = 8; ctx.strokeStyle = '#e8719f'; ctx.setLineDash([22, 14]); Render.shapePath(ctx, b.x - 16, b.y - 16, b.w + 32, b.h + 32, b.shape, b.idx); ctx.stroke(); ctx.restore(); } }
   const t = document.querySelectorAll('#slides canvas')[S.idx]; if (t) drawThumb(t, curSlide());
 }
 const thumbURL = p => {
@@ -212,8 +250,9 @@ function renderPanel() {
   if (s.layout === 'texto') h += `<label>Texto (uma linha com --- divide em 2 colunas)</label><textarea id="f-texto" style="min-height:220px">${esc(s.texto || '')}</textarea>`;
   for (let i = 0; i < n; i++) {
     const p = S.photos[(s.fotos || [])[i]];
-    h += `<div class="sect" style="margin:14px 0 6px">Foto ${i + 1}</div><div class="slot">${p ? `<img src="${thumbURL(p)}">` : `<div class="empty" data-act="pick" data-i="${i}">+ foto</div>`}
+    h += `<div class="sect" style="margin:14px 0 6px">Foto ${i + 1}</div><div class="slot ${p && S.sel && S.sel.slideId === s.id && S.sel.idx === i ? 'sel' : ''}">${p ? `<img src="${thumbURL(p)}">` : `<div class="empty" data-act="pick" data-i="${i}">+ foto</div>`}
       <div class="grow">${p ? `<div class="row"><button class="btn sm" data-act="pick" data-i="${i}">Trocar</button><button class="btn sm" data-act="rmPhoto" data-i="${i}">Tirar</button><button class="btn sm ${p.revisada ? 'ok' : 'warn'}" data-act="reviewOne" data-id="${p.id}">${p.revisada ? '✔ rostos' : '⚠ rostos'}</button></div>
+      ${S.sel && S.sel.slideId === s.id && S.sel.idx === i ? `<div class="row" style="margin-top:6px;gap:6px">🔍<input type="range" id="zoom-r" min="100" max="400" value="${Math.round(((p.enq && p.enq.zoom) || 1) * 100)}" style="flex:1;min-width:60px;padding:0;border:0"><button class="btn sm" data-act="rotPhoto" data-i="${i}" title="Girar 90°">↻</button><button class="btn sm" data-act="centerPhoto" data-i="${i}" title="Voltar ao enquadramento automático">⌖ Auto</button></div>` : ''}
       <input type="text" data-cap="${i}" placeholder="Legenda (opcional)" value="${esc((s.legendas || [])[i] || '')}">
       <input type="text" data-desc="${i}" placeholder="Descrição para acessibilidade" value="${esc(p.desc || '')}">` : '<span style="font-size:13px;color:var(--mut)">Clique em “+ foto” para escolher.</span>'}</div></div>`;
   }
@@ -222,6 +261,7 @@ function renderPanel() {
 document.addEventListener('input', e => {
   if (S.view !== 'editor') return; const t = e.target, s = S.portfolio && curSlide(); if (!s) return;
   if (t.id === 'f-titulo') s.titulo = t.value; else if (t.id === 'f-sub') s.subtitulo = t.value; else if (t.id === 'f-texto') s.texto = t.value;
+  else if (t.id === 'zoom-r') { const b = S.lay.boxes.find(b => b.idx === S.sel.idx), ph = b && S.photos[b.photoId]; if (ph) setZoom(ph, b, +t.value / 100); return; }
   else if (t.dataset.cap !== undefined) { s.legendas = s.legendas || []; s.legendas[+t.dataset.cap] = t.value; }
   else if (t.dataset.desc !== undefined) { const p = S.photos[s.fotos[+t.dataset.desc]]; if (p) { p.desc = t.value; savePhoto(p); } return; }
   else return;
@@ -271,6 +311,47 @@ function addPhotosModal(preFiles) {
     S.idx = S.portfolio.slides.length - 1; await savePortfolio(); renderEditor(); closeModal(); openReview(photos.map(p => p.id));
   };
 }
+// ---------------- reconhecimento do aluno ----------------
+// Conservador: na dúvida, o rosto continua borrado. Só o aluno do portfólio guarda "referências" (neste computador).
+const LIM_AUTO = 0.45, LIM_TALVEZ = 0.58;
+const refsDoAluno = () => (S.student && S.student.reconhecer !== false && S.student.refs) || [];
+async function ensureDesc(p, f) { if (f.desc === undefined) { try { f.desc = await Faces.descriptor(p.canvas, f); } catch (e) { f.desc = null; } } return f.desc; }
+async function reconhecer(p) {
+  const refs = refsDoAluno(); if (!refs.length || p.arquivada) return 0;
+  await Faces.ensureRecognition();
+  const cands = [];
+  for (const f of p.faces) { if (f.userSet || f.modo === 'nenhum') continue; const d = await ensureDesc(p, f); if (d) cands.push({ f, dist: Faces.minDist(d, refs) }); }
+  cands.sort((a, b) => a.dist - b.dist);
+  const jaTem = p.faces.some(f => f.modo === 'nenhum'), ambiguo = cands.length > 1 && cands[1].dist <= LIM_AUTO && cands[1].dist - cands[0].dist < 0.05;
+  let n = 0, mudou = false;
+  cands.forEach((c, i) => {
+    const antes = !!c.f.talvez; delete c.f.talvez;
+    if (i === 0 && !jaTem && !ambiguo && c.dist <= LIM_AUTO) { c.f.modo = 'nenhum'; c.f.reconhecido = true; n = 1; mudou = true; }
+    else if (c.dist <= LIM_TALVEZ) { c.f.talvez = true; mudou = mudou || !antes; }
+  });
+  if (mudou) { p.revisada = false; await savePhoto(p); }
+  return n;
+}
+async function registrarReferencia(p, f) {
+  const d = await ensureDesc(p, f); if (!d || !S.student) return false;
+  const st = S.student; st.refs = st.refs || [];
+  if (st.refs.length < 3 || Faces.minDist(d, st.refs) > .25) { st.refs.push({ d: d.map(v => +v.toFixed(4)), t: Date.now() }); if (st.refs.length > 20) st.refs.shift(); await DB.put('students', st); }
+  return true;
+}
+const setRvStatus = m => { const e = $('#rv-status'); if (e) e.textContent = m || ''; };
+async function aprenderEPropagar(p, f) {
+  if (!S.student || S.student.reconhecer === false) return;
+  setRvStatus('Aprendendo o rosto do aluno…');
+  try {
+    await Faces.ensureRecognition();
+    if (!await registrarReferencia(p, f)) { setRvStatus('Rosto pequeno demais para o app reconhecer sozinho em outras fotos.'); return; }
+    const outros = R.ids.filter(id => id !== p.id && S.photos[id] && !S.photos[id].revisada); let total = 0;
+    for (let k = 0; k < outros.length; k++) { setRvStatus(`Procurando o aluno nas outras fotos (${k + 1}/${outros.length})…`); total += await reconhecer(S.photos[outros[k]]); }
+    setRvStatus(total ? `Reconheci o aluno em ${total} outra(s) foto(s). Confira cada uma.` : (outros.length ? 'Não encontrei o aluno com certeza nas outras fotos.' : ''));
+    drawReview(); updateRevBtn();
+  } catch (e) { console.error(e); setRvStatus('Não consegui reconhecer agora. Marque o aluno à mão.'); }
+}
+
 async function ingest(files, onStatus) {
   const out = []; let warned = false;
   for (let i = 0; i < files.length; i++) {
@@ -278,7 +359,9 @@ async function ingest(files, onStatus) {
     let c; try { c = await Faces.fileToCanvas(files[i]); } catch (e) { toast(e.message, 6000); continue; }
     let faces = []; try { faces = await Faces.detect(c); } catch (e) { console.error(e); if (!warned) { warned = true; toast('Não consegui detectar rostos automaticamente. Marque-os à mão na revisão.', 6000); } }
     const p = { id: DB.uid(), portfolioId: S.portfolio.id, canvas: c, blob: await Faces.canvasToBlob(c), faces, revisada: false, desc: '', nomeArquivo: files[i].name };
-    S.photos[p.id] = p; await savePhoto(p); out.push(p);
+    S.photos[p.id] = p;
+    if (refsDoAluno().length) { onStatus && onStatus(`Foto ${i + 1} de ${files.length}: procurando o aluno…`, i / files.length); try { await reconhecer(p); } catch (e) { console.error(e); } }
+    await savePhoto(p); out.push(p);
   }
   onStatus && onStatus('Pronto!', 1); return out;
 }
@@ -297,7 +380,7 @@ function openReview(ids, startId) {
   R.open = true; R.ids = ids; R.i = startId ? Math.max(0, ids.indexOf(startId)) : Math.max(0, ids.findIndex(id => !S.photos[id].revisada)); R.sel = null;
   openModal(`<div class="row"><h2>🔍 Revisar rostos</h2><span class="grow"></span><span id="rv-prog" class="pill"></span><button class="btn sm" data-act="closeReview">Fechar</button></div>
     <p style="margin:4px 0 12px">Todos os rostos são <b>borrados</b>. Clique no rosto do <b>aluno do portfólio</b> e escolha “É o aluno”. Para marcar um rosto que ficou sem desfoque, arraste um quadrado em volta dele.</p>
-    <div class="rev"><div class="rvw"><canvas id="rv-cv"></canvas></div><div class="tools2" id="rv-tools"></div></div>
+    <div id="rv-status" style="font-weight:700;color:var(--lil);min-height:22px;margin-bottom:6px"></div><div class="rev"><div class="rvw"><canvas id="rv-cv"></canvas></div><div class="tools2" id="rv-tools"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn" data-act="rvPrev">← Anterior</button><span id="rv-info" class="grow" style="text-align:center;font-weight:800"></span><button class="btn" data-act="rvNext">Próxima →</button><button class="btn ok" data-act="rvDone">✔ Revisada, próxima</button></div>`, true);
   bindReviewCanvas(); drawReview();
 }
@@ -309,11 +392,11 @@ function drawReview() {
   const lw = Math.max(3, cv.width / 260);
   (p.faces || []).forEach(f => {
     const { cx, cy, rx, ry } = Faces.region(f, cv.width, cv.height), sel = f.id === R.sel;
-    ctx.save(); ctx.lineWidth = sel ? lw * 1.8 : lw; ctx.strokeStyle = f.modo === 'nenhum' ? '#2fd39b' : '#ff9a3d'; if (sel) ctx.setLineDash([lw * 3, lw * 2]);
+    ctx.save(); ctx.lineWidth = sel ? lw * 1.8 : lw; const talv = f.talvez && f.modo !== 'nenhum', cor = f.modo === 'nenhum' ? '#2fd39b' : talv ? '#f2c230' : '#ff9a3d'; ctx.strokeStyle = cor; if (sel) ctx.setLineDash([lw * 3, lw * 2]);
     ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.stroke(); ctx.restore();
-    const lab = f.modo === 'nenhum' ? 'aluno' : f.modo === 'adesivo' ? 'adesivo' : f.modo === 'pixelar' ? 'pixel' : 'borrado', fs = Math.max(14, cv.width / 55);
-    ctx.font = `800 ${fs}px Nunito`; const tw = ctx.measureText(lab).width + fs; ctx.fillStyle = f.modo === 'nenhum' ? '#2fd39b' : '#ff9a3d'; ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - ry - fs * 1.5, tw, fs * 1.4, fs / 2); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(lab, cx, cy - ry - fs * .45);
+    const lab = f.modo === 'nenhum' ? (f.reconhecido ? 'aluno ✓ reconhecido' : 'aluno') : talv ? 'talvez o aluno?' : f.modo === 'adesivo' ? 'adesivo' : f.modo === 'pixelar' ? 'pixel' : 'borrado', fs = Math.max(14, cv.width / 55);
+    ctx.font = `800 ${fs}px Nunito`; const tw = ctx.measureText(lab).width + fs; ctx.fillStyle = cor; ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - ry - fs * 1.5, tw, fs * 1.4, fs / 2); ctx.fill();
+    ctx.fillStyle = talv ? '#4a3a00' : '#fff'; ctx.textAlign = 'center'; ctx.fillText(lab, cx, cy - ry - fs * .45);
   });
   if (R.drag && R.drag.mode === 'draw') { ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2]); const d = R.drag; ctx.strokeRect(Math.min(d.u0, d.u1) * cv.width, Math.min(d.v0, d.v1) * cv.height, Math.abs(d.u1 - d.u0) * cv.width, Math.abs(d.v1 - d.v0) * cv.height); }
   const pend = pendingIds().length;
@@ -322,6 +405,7 @@ function drawReview() {
   const f = (p.faces || []).find(x => x.id === R.sel);
   $('#rv-tools').innerHTML = p.arquivada ? '<div class="okb">Esta foto foi arquivada sem o original; não dá mais para editar rostos.</div>' : (f ? `
     <div class="sect" style="margin:0">Rosto selecionado</div>
+    ${f.talvez && f.modo !== 'nenhum' ? '<div class="warnb">O app acha que pode ser o aluno, mas não teve certeza. Confira e, se for, clique em “É o aluno”.</div>' : ''}${f.reconhecido && f.modo === 'nenhum' ? '<div class="okb">Reconhecido automaticamente. Confira se é mesmo o aluno.</div>' : ''}
     <button class="btn ok" data-act="rvMode" data-m="nenhum">✅ É o aluno (sem desfoque)</button>
     <button class="btn" data-act="rvMode" data-m="borrar">🌫 Borrar</button>
     <button class="btn" data-act="rvMode" data-m="pixelar">🔲 Pixelar</button>
@@ -331,7 +415,7 @@ function drawReview() {
     <button class="btn sm danger" data-act="rvDel">🗑 Remover esta marcação</button>` : `
     <div class="okb">👆 Clique num rosto marcado para escolher o que fazer.</div>
     <div class="warnb">Rosto sem marcação? Arraste um quadrado em volta dele na foto.</div>
-    <button class="btn sm" data-act="rvRedetect">🔄 Procurar rostos de novo</button>`);
+    <button class="btn sm" data-act="rvRedetect">🔄 Procurar rostos de novo</button>${refsDoAluno().length ? '<button class="btn sm" data-act="rvFind">🧠 Procurar o aluno nesta foto</button>' : ''}`);
 }
 function bindReviewCanvas() {
   const cv = $('#rv-cv'); const pos = e => { const r = cv.getBoundingClientRect(); return { u: (e.clientX - r.left) / r.width, v: (e.clientY - r.top) / r.height }; };
@@ -391,17 +475,22 @@ const ACTS = {
   },
   mkSlide: el => { closeModal(); S.portfolio.slides.splice(S.idx + 1, 0, { id: DB.uid(), layout: el.dataset.l, titulo: '', fotos: [], legendas: [], texto: '' }); S.idx++; queueSave(); renderSlides(); drawPreview(); renderPanel(); },
   pick: el => pickPhoto(+el.dataset.i),
+  rotPhoto: async el => { const ph = S.photos[curSlide().fotos[+el.dataset.i]]; if (!ph) return; await rotatePhoto(ph); drawPreview(); renderPanel(); renderSlides(); },
+  centerPhoto: el => { const ph = S.photos[curSlide().fotos[+el.dataset.i]]; if (!ph) return; ph.enq = null; savePhoto(ph); queueSave(); drawPreview(); renderPanel(); },
   rmPhoto: async el => { const s = curSlide(), i = +el.dataset.i; s.fotos[i] = null; if (s.legendas) s.legendas[i] = ''; await gcPhotos(); queueSave(); renderSlides(); drawPreview(); renderPanel(); updateRevBtn(); },
   // revisão
   closeReview: () => { closeModal(); if (S.view === 'editor') { renderSlides(); drawPreview(); renderPanel(); updateRevBtn(); } },
   rvPrev: () => rvGo(-1), rvNext: () => rvGo(1),
   rvDone: () => { const p = rvPhoto(); p.revisada = true; savePhoto(p); if (R.i < R.ids.length - 1) { R.i++; R.sel = null; drawReview(); updateRevBtn(); } else { ACTS.closeReview(); toast(pendingIds().length ? 'Ainda há fotos para revisar' : 'Todos os rostos foram revisados ✔'); } },
-  rvMode: el => { const f = rvFace(); if (f) { f.modo = el.dataset.m; rvChanged(); } },
-  rvSticker: el => { const f = rvFace(); if (f) { f.modo = 'adesivo'; f.adesivo = el.dataset.e; rvChanged(); } },
+  rvMode: el => { const f = rvFace(); if (!f) return; f.modo = el.dataset.m; f.userSet = true; delete f.talvez; delete f.reconhecido; rvChanged(); if (f.modo === 'nenhum') aprenderEPropagar(rvPhoto(), f); },
+  rvFind: async () => { const p = rvPhoto(); setRvStatus('Procurando o aluno…'); try { const n = await reconhecer(p); setRvStatus(n ? 'Reconheci o aluno nesta foto. Confira.' : 'Não encontrei o aluno com certeza nesta foto.'); drawReview(); updateRevBtn(); } catch (e) { setRvStatus('Não consegui reconhecer agora.'); } },
+  toggleRec: async () => { const st = S.student; st.reconhecer = st.reconhecer === false; await DB.put('students', st); showStudent(st.id); },
+  forgetRec: async () => { if (!await confirmBox('Esquecer o reconhecimento?', 'O app apaga as referências do rosto deste aluno. Nas próximas fotos, você terá que marcar o aluno à mão de novo.', 'Esquecer', true)) return; S.student.refs = []; await DB.put('students', S.student); showStudent(S.student.id); },
+  rvSticker: el => { const f = rvFace(); if (f) { f.userSet = true; delete f.talvez; delete f.reconhecido; f.modo = 'adesivo'; f.adesivo = el.dataset.e; rvChanged(); } },
   rvSize: el => { const f = rvFace(), k = +el.dataset.k; if (f) { const cx = f.x + f.w / 2, cy = f.y + f.h / 2; f.w *= k; f.h *= k; f.x = cx - f.w / 2; f.y = cy - f.h / 2; rvChanged(); } },
   rvDel: () => { const p = rvPhoto(); if (R.sel) { p.faces = p.faces.filter(f => f.id !== R.sel); R.sel = null; rvChanged(); } },
   rvRedetect: async () => {
-    const p = rvPhoto(); toast('Procurando rostos…'); try { const nf = await Faces.detect(p.canvas); const keep = p.faces.filter(f => f.manual || f.modo === 'nenhum'); p.faces = [...keep, ...nf.filter(n => !keep.some(k => Math.abs(k.x - n.x) < .03 && Math.abs(k.y - n.y) < .03))]; rvChanged(); } catch (e) { toast('Não consegui detectar agora.'); }
+    const p = rvPhoto(); toast('Procurando rostos…'); try { const nf = await Faces.detect(p.canvas); const keep = p.faces.filter(f => f.manual || f.modo === 'nenhum'); p.faces = [...keep, ...nf.filter(n => !keep.some(k => Math.abs(k.x - n.x) < .03 && Math.abs(k.y - n.y) < .03))]; rvChanged(); reconhecer(p).then(() => drawReview()).catch(() => { }); } catch (e) { toast('Não consegui detectar agora.'); }
   },
   download: () => downloadModal(),
 };
@@ -454,7 +543,7 @@ function backupModal() {
   };
 }
 function helpModal() {
-  openModal(`<h2>❓ Como usar</h2><ol class="help"><li><b>Alunos</b> → “Novo aluno” e cadastre nome e turma.</li><li>Dentro do aluno, “Novo portfólio” (ex.: 4º Bimestre) e escolha um tema.</li><li>“📷 Adicionar fotos”: escolha as fotos de uma atividade. Os slides são criados sozinhos.</li><li><b>Revisar rostos</b>: todos os rostos ficam borrados. Clique no rosto do aluno e marque “É o aluno”. Confira cada foto e clique em “Revisada”.</li><li>“⬇ Baixar”: PDF, PowerPoint editável ou imagens.</li><li>Para o próximo bimestre, use <b>Duplicar</b> no arquivo do aluno e troque só as fotos.</li></ol>
+  openModal(`<h2>❓ Como usar</h2><ol class="help"><li><b>Alunos</b> → “Novo aluno” e cadastre nome e turma.</li><li>Dentro do aluno, “Novo portfólio” (ex.: 4º Bimestre) e escolha um tema.</li><li>“📷 Adicionar fotos”: escolha as fotos de uma atividade. Os slides são criados sozinhos.</li><li><b>Revisar rostos</b>: todos os rostos ficam borrados. Clique no rosto do aluno e marque “É o aluno”. Confira cada foto e clique em “Revisada”.</li><li><b>Reconhecimento:</b> depois que você clica em “É o aluno” uma vez, o app procura o aluno sozinho nas outras fotos (e nas próximas). Rostos com “talvez o aluno?” precisam da sua confirmação. Na dúvida, o rosto continua borrado.</li><li><b>Enquadramento:</b> clique numa foto no slide, arraste para reposicionar, use a rodinha do mouse (ou o controle de zoom) e o botão ↻ para girar.</li><li>“⬇ Baixar”: PDF, PowerPoint editável ou imagens.</li><li>Para o próximo bimestre, use <b>Duplicar</b> no arquivo do aluno e troque só as fotos.</li></ol>
    <div class="okb">🔒 As fotos e os dados ficam somente neste computador, dentro do navegador. Nada é enviado pela internet.</div>
    <div class="warnb">A detecção automática de rostos ajuda, mas pode errar (rostos de lado, pequenos ou cobertos). Sempre confira cada foto na revisão.</div>
    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="closeModal">Entendi</button></div>`);

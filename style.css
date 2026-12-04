@@ -88,3 +88,5 @@ textarea{resize:vertical;min-height:90px}
 [data-modo=escuro] .logo{color:var(--pink)}
 [data-modo=escuro] .btn.pri,[data-modo=escuro] .btn.ok{color:#fff}
 [data-modo=escuro] .box{box-shadow:0 20px 60px rgba(0,0,0,.6)}
+
+.slot.sel{outline:3px solid var(--pink)}

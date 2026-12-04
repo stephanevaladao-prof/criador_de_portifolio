@@ -104,5 +104,28 @@ const Faces = (() => {
     if (photo._bk && photo._bkKey === k) return photo._bk;
     photo._bk = bake(photo.canvas, photo.faces); photo._bkKey = k; return photo._bk;
   }
-  return { ensureModels, fileToCanvas, canvasToBlob, blobToCanvas, detect, bake, bakedCanvas, region };
+
+  // ---------- reconhecimento do aluno (tudo local; só o aluno do portfólio guarda "referências") ----------
+  let recReady = null;
+  function ensureRecognition() {
+    if (recReady) return recReady;
+    recReady = (async () => { await ensureModels(); await faceapi.nets.faceLandmark68Net.loadFromUri('.'); await faceapi.nets.faceRecognitionNet.loadFromUri('.'); })();
+    recReady.catch(() => { recReady = null; });
+    return recReady;
+  }
+  // "impressão" numérica do rosto (128 números) — fica só na memória, nunca é salva para outras crianças
+  async function descriptor(canvas, f) {
+    const W = canvas.width, H = canvas.height;
+    if (f.w * W < 38 || f.h * H < 38) return null; // rosto pequeno demais: não arrisca
+    const cx = (f.x + f.w / 2) * W, cy = (f.y + f.h / 2) * H, side = Math.max(f.w * W, f.h * H) * 1.9;
+    const x0 = Math.max(0, cx - side / 2), y0 = Math.max(0, cy - side / 2), x1 = Math.min(W, cx + side / 2), y1 = Math.min(H, cy + side / 2);
+    const c = document.createElement('canvas'), k = Math.max(1, 220 / Math.min(x1 - x0, y1 - y0));
+    c.width = Math.round((x1 - x0) * k); c.height = Math.round((y1 - y0) * k); c.getContext('2d').drawImage(canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+    let r = await faceapi.detectSingleFace(c, new faceapi.SsdMobilenetv1Options({ minConfidence: .3 })).withFaceLandmarks().withFaceDescriptor();
+    if (!r) r = await faceapi.detectSingleFace(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: .3 })).withFaceLandmarks().withFaceDescriptor();
+    return r ? Array.from(r.descriptor) : null;
+  }
+  function dist(a, b) { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
+  const minDist = (d, refs) => refs.reduce((m, r) => Math.min(m, dist(d, r.d)), 9);
+  return { ensureRecognition, descriptor, dist, minDist, ensureModels, fileToCanvas, canvasToBlob, blobToCanvas, detect, bake, bakedCanvas, region };
 })();
